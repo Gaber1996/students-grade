@@ -241,6 +241,11 @@ const GROUPS = [
 ];
 const SHOW_PHONE = false;   // اجعلها true لعرض رقم ولي الأمر
 const SHOW_NOTES = true;    // اجعلها false لإخفاء خانة الملاحظات
+
+// تاريخ كل جلسة بترتيبها في كل تبويب (الجلسة الأولى، الثانية...)، بيطبّق في كل
+// المجموعات بنفس الترتيب. عدّل القيم هنا كل أسبوع، أو لما يبقى عندك تاريخ حقيقي
+// مكتوب في خلية عنوان الجلسة بالكشف نفسه، امسح رقمها من هنا وهي هتُقرأ من الكشف تلقائيًا.
+const SESSION_DATE_OVERRIDES = { 1: "6-12", 2: "13-12" };
 const REFRESH_ON_FOCUS_AFTER_MS = 20000; // أعد الجلب تلقائيًا لو رجع المستخدم للصفحة بعد غياب أطول من ده
 
 /* ===== أدوات تحليل الكشف ===== */
@@ -339,6 +344,7 @@ function readGroup(group, csv){
   for(let k = 0; k <= startBoundary; k++) claimed.add(k); // رقم الصف والأعمدة المحجوزة: لا تدخل في أي تقييم احتياطي
 
   const blocks = []; // { kind:'score', label, cols } أو { kind:'session', label, lateCol, noHwCol, underHalfCol, labelCol }
+  let sessionOrdinal = 0;
 
   let c = boundary + 1;
   while(c < width){
@@ -347,8 +353,10 @@ function readGroup(group, csv){
     // (أ) جلسة جديدة؟ 3 أعمدة مربعات اختيار متتالية، يليها عمود رابع للدرجة/التاريخ
     if(c + 2 < width && !reserved.has(c+1) && !reserved.has(c+2) &&
        isBooleanColumn(body, c) && isBooleanColumn(body, c+1) && isBooleanColumn(body, c+2)){
+      sessionOrdinal++;
       const labelCol = (c + 3 < width && !reserved.has(c+3)) ? c + 3 : null;
-      const label = (labelCol !== null ? clean(header[labelCol]) : "") || "جلسة";
+      const headerLabel = labelCol !== null ? clean(header[labelCol]) : "";
+      const label = SESSION_DATE_OVERRIDES[sessionOrdinal] || headerLabel || "جلسة";
       blocks.push({ kind:"session", label, lateCol:c, noHwCol:c+1, underHalfCol:c+2, labelCol });
       [c, c+1, c+2, labelCol].forEach(i => { if(i !== null) claimed.add(i); });
       boundary = labelCol !== null ? labelCol : c + 2;
@@ -368,12 +376,16 @@ function readGroup(group, csv){
     c++;
   }
 
-  // (ج) أي عمود لم يُشمل في شيء أعلاه لكن فيه بيانات فعلية: تقييم احتياطي عام
+  // (ج) أي عمود لم يُشمل في شيء أعلاه لكن فيه بيانات فعلية: تقييم احتياطي —
+  // بنسمّيه باسم المجموعة نفسها بدل رقم عام، لأنه غالبًا الامتحان الشامل القديم
+  // اللي فقد عنوانه لما أُضيفت الجلسات
   let unnamed = 0;
   for(let k = 0; k < width; k++){
     if(claimed.has(k)) continue;
     if(studentRows.some(r => cellValue(r[k]) !== null)){
-      blocks.push({ kind:"score", label: "تقييم " + (++unnamed), cols:[k] });
+      unnamed++;
+      const label = unnamed === 1 ? title : title + " " + unnamed;
+      blocks.push({ kind:"score", label, cols:[k] });
       claimed.add(k);
     }
   }
