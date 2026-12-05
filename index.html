@@ -174,6 +174,7 @@
   .grade-val.text{font-size:13px;font-weight:500;padding:5px 11px;border-radius:999px;
     background:var(--accent-soft);color:var(--accent);line-height:1.4;white-space:normal;
     max-width:100%;overflow-wrap:break-word}
+  .grade-max{font-size:14px;font-weight:500;color:var(--muted)}
   .bar{height:5px;border-radius:999px;background:var(--line);margin-top:11px;overflow:hidden}
   .bar i{display:block;height:100%;border-radius:999px;background:var(--accent)}
   .ctx{margin-top:7px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -202,7 +203,7 @@
     <div class="mark">د</div>
     <div class="titles">
       <h1>استعلام الدرجات</h1>
-      <p class="sub">اكتب كود الطالب أو اسمه لعرض درجاته</p>
+      <p class="sub">اكتب كود الطالب أو اسمه أو رقم ولي الأمر لعرض درجاته</p>
     </div>
     <div class="state loading" id="state">
       <span class="dot"></span><span class="state-text" id="stateText">جارٍ الاتصال بالكشف…</span>
@@ -213,7 +214,7 @@
   </header>
 
   <div class="search">
-    <input id="q" type="search" autocomplete="off" disabled placeholder="جارٍ تحميل بيانات الطلاب…" aria-label="كود الطالب أو الاسم">
+    <input id="q" type="search" autocomplete="off" disabled placeholder="جارٍ تحميل بيانات الطلاب…" aria-label="كود الطالب أو الاسم أو رقم ولي الأمر">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
   </div>
   <p class="hint" id="hint"></p>
@@ -482,11 +483,16 @@ function timeNow(){
 }
 
 /* ===== البحث والعرض ===== */
+const MIN_PHONE_DIGITS = 4; // يمنع تطابقات عشوائية من أرقام قصيرة جدًا
+
 function search(term){
   const t = norm(term), tc = normCode(term);
+  const digits = String(term).replace(/[^0-9]/g, "");
   if(!t) return [];
   return students.filter(s =>
-    (tc && normCode(s.code).includes(tc)) || norm(s.name).includes(t)
+    (tc && normCode(s.code).includes(tc)) ||
+    norm(s.name).includes(t) ||
+    (digits.length >= MIN_PHONE_DIGITS && s.phone && s.phone.includes(digits))
   ).slice(0, 12);
 }
 
@@ -518,13 +524,13 @@ function render(){
   }
 
   if(!term.trim()){
-    out.innerHTML = '<div class="empty">اكتب كود الطالب (مثل <b>GRL105</b>) أو أول حروف الاسم، وستظهر النتائج هنا.</div>';
+    out.innerHTML = '<div class="empty">اكتب كود الطالب (مثل <b>GRL105</b>) أو أول حروف الاسم أو رقم ولي الأمر، وستظهر النتائج هنا.</div>';
     return;
   }
 
   const hits = search(term);
   if(!hits.length){
-    out.innerHTML = '<div class="empty">لا يوجد طالب بهذا الكود أو الاسم. تأكد من الكود كما هو في الكشف.</div>';
+    out.innerHTML = '<div class="empty">لا يوجد طالب بهذا الكود أو الاسم أو رقم الهاتف. تأكد من البيانات كما هي في الكشف.</div>';
     return;
   }
 
@@ -540,6 +546,7 @@ function render(){
 }
 
 const FLAG_LABELS = { late:"تأخير", noHomework:"عدم عمل الواجب", underHalf:"أقل من نصف الدرجة في الامتحان" };
+const SESSION_MAX = 20; // درجة امتحان كل جلسة ثابتة من 20 دايمًا، مش محسوبة من البيانات
 
 function cardHTML(s){
   let rows = "";
@@ -550,18 +557,22 @@ function cardHTML(s){
       const val = v.value;
       const n = numOf(val.score);
       const hasScore = val.score !== null;
-      const bar = (n !== null && col.max) ? '<div class="bar"><i style="width:' +
-        Math.max(3, Math.min(100, (n / col.max) * 100)).toFixed(1) + '%"></i></div>' : "";
+      const bar = n !== null ? '<div class="bar"><i style="width:' +
+        Math.max(3, Math.min(100, (n / SESSION_MAX) * 100)).toFixed(1) + '%"></i></div>' : "";
       const ctx = (n !== null && col.avg !== null)
-        ? '<div class="ctx">متوسط المجموعة ' + fmt(col.avg) + ' · أعلى درجة ' + fmt(col.max) + '</div>' : "";
+        ? '<div class="ctx">متوسط المجموعة ' + fmt(col.avg) + ' من ' + SESSION_MAX + '</div>' : "";
       const flags = ["late","noHomework","underHalf"].filter(k => val[k]);
       const flagsHTML = flags.length
         ? '<div class="flags">' + flags.map(k => '<span class="flag">' + FLAG_LABELS[k] + '</span>').join("") + '</div>'
         : "";
+      const valHTML = !hasScore ? "" :
+        n === null
+          ? '<span class="grade-val text">' + esc(val.score) + '</span>'
+          : '<span class="grade-val">' + fmt(n) + '<span class="grade-max">‏/' + SESSION_MAX + '</span></span>';
       rows +=
         '<div class="grade"><div class="grade-head">' +
           '<span class="grade-label">' + esc(col.label) + '</span>' +
-          (hasScore ? '<span class="grade-val' + (n === null ? " text" : "") + '">' + esc(n === null ? val.score : fmt(n)) + '</span>' : "") +
+          valHTML +
         '</div>' + bar + ctx + flagsHTML + '</div>';
       continue;
     }
@@ -625,7 +636,7 @@ async function fetchLive(manual){
 
     const input = document.getElementById("q");
     input.disabled = false;
-    input.placeholder = "كود الطالب أو الاسم… مثال: GRL105";
+    input.placeholder = "كود الطالب أو الاسم أو رقم ولي الأمر… مثال: GRL105";
 
     if(selected){
       const again = students.find(s => s.code && normCode(s.code) === normCode(selected.code));
