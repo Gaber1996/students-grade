@@ -270,8 +270,10 @@ function norm(v){
 const normCode = v => norm(v).replace(/[^a-z0-9]/g, "");
 const clean = v => String(v == null ? "" : v).replace(ARABIC_MARKS, "").trim();
 const numOf = v => {
-  const n = Number(String(v).replace(/[^\d.\-]/g, ""));
-  return /\d/.test(String(v)) && isFinite(n) ? n : null;
+  const s = String(v);
+  if(/[/\\]/.test(s)) return null; // تاريخ بصيغة يوم/شهر/سنة، مش درجة — لا تحوّله لرقم
+  const n = Number(s.replace(/[^\d.\-]/g, ""));
+  return /\d/.test(s) && isFinite(n) ? n : null;
 };
 const fmt = n => (Math.round(n * 10) / 10).toLocaleString("ar-EG", { maximumFractionDigits:1 });
 
