@@ -375,16 +375,14 @@ function readGroup(group, csv){
     c++;
   }
 
-  // (ج) أي عمود لم يُشمل في شيء أعلاه لكن فيه بيانات فعلية: تقييم احتياطي —
-  // بنسمّيه باسم المجموعة نفسها بدل رقم عام، لأنه غالبًا الامتحان الشامل القديم
-  // اللي فقد عنوانه لما أُضيفت الجلسات
+  // (ج) أي عمود لم يُشمل في شيء أعلاه لكن فيه بيانات فعلية: تقييم احتياطي عام —
+  // عنوان عمود الدرجات الحقيقي (مثلاً F2) فاضي في الكشف دلوقتي؛ لو المعلم كتب
+  // فيه عنوانًا حقيقيًا، قاعدة (ب) فوق هتقراه مباشرة ومش هوصل للسطر ده أصلًا
   let unnamed = 0;
   for(let k = 0; k < width; k++){
     if(claimed.has(k)) continue;
     if(studentRows.some(r => cellValue(r[k]) !== null)){
-      unnamed++;
-      const label = unnamed === 1 ? title : title + " " + unnamed;
-      blocks.push({ kind:"score", label, cols:[k] });
+      blocks.push({ kind:"score", label: "تقييم " + (++unnamed), cols:[k] });
       claimed.add(k);
     }
   }
