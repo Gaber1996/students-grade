@@ -15,6 +15,7 @@
     --accent-soft:#e3f0ed;
     --good:#2c7a4e;
     --warn:#a1601f;
+    --warn-soft:#f7ead3;
     --bad:#b23b3b;
     --shadow:0 1px 2px rgba(16,30,29,.06), 0 10px 28px -18px rgba(16,30,29,.35);
     --display:"Readex Pro","IBM Plex Sans Arabic","Segoe UI",system-ui,sans-serif;
@@ -33,6 +34,7 @@
       --accent-soft:#16302c;
       --good:#5bbd84;
       --warn:#d99a55;
+      --warn-soft:#2e2415;
       --bad:#e1796f;
       --shadow:0 1px 2px rgba(0,0,0,.4), 0 14px 32px -20px rgba(0,0,0,.8);
     }
@@ -175,6 +177,9 @@
   .bar{height:5px;border-radius:999px;background:var(--line);margin-top:11px;overflow:hidden}
   .bar i{display:block;height:100%;border-radius:999px;background:var(--accent)}
   .ctx{margin-top:7px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .flags{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .flag{font-size:11.5px;font-weight:500;padding:4px 10px;border-radius:999px;
+    background:var(--warn-soft);color:var(--warn);white-space:nowrap}
   .note{margin:0;padding:0 20px 20px;font-size:13.5px;color:var(--muted);overflow-wrap:break-word}
   .none{padding:4px 20px 20px;color:var(--muted);font-size:14px}
 
@@ -224,7 +229,7 @@
 
 <script>
 /* ===== إعدادات ===== */
-const SHEET_ID = "1JSKo0qVfQHuCqU-M9zS2hcSzedud0lFRS3roZbM4mfo";
+const SHEET_ID = "1X2ayg9C5ZF0qW4AogCmIFI1VdAdEIWC-";
 const GROUPS = [
   { gid:"1290342277", name:'مجموعة سنتر الرياض "لغات"' },
   { gid:"1896424036", name:'مجموعة سنتر الرياض (عربي)' },
@@ -234,7 +239,7 @@ const GROUPS = [
   { gid:"418546128",  name:'مجموعة سنتر الأقصى "عربي"' }
 ];
 const SHOW_PHONE = false;   // اجعلها true لعرض رقم ولي الأمر
-const SHOW_NOTES = false;   // اجعلها true لعرض خانة الملاحظات
+const SHOW_NOTES = true;    // اجعلها false لإخفاء خانة الملاحظات
 const REFRESH_ON_FOCUS_AFTER_MS = 20000; // أعد الجلب تلقائيًا لو رجع المستخدم للصفحة بعد غياب أطول من ده
 
 /* ===== أدوات تحليل الكشف ===== */
@@ -254,7 +259,7 @@ function parseCSV(text){
   return rows;
 }
 
-const ARABIC_MARKS = /[ؐ-ًؚ-ٰٟـۖ-ۭ​-‏﻿]/g;
+const ARABIC_MARKS = /[\u0610-\u061A\u064B-\u065F\u0670\u0640\u06D6-\u06ED\u200B-\u200F\uFEFF]/g;
 function norm(v){
   return String(v == null ? "" : v)
     .replace(ARABIC_MARKS, "")
@@ -270,21 +275,38 @@ const numOf = v => {
 };
 const fmt = n => (Math.round(n * 10) / 10).toLocaleString("ar-EG", { maximumFractionDigits:1 });
 
+function rawBool(v){
+  const c = clean(v).toUpperCase();
+  if(c === "TRUE")  return true;
+  if(c === "FALSE") return false;
+  return null; // ليست خلية مربع اختيار
+}
 function cellValue(raw){
   const v = clean(raw);
   if(!v) return null;
-  const up = v.toUpperCase();
-  if(up === "FALSE") return null;      // مربع اختيار غير مُعلَّم
-  if(up === "TRUE")  return "✓";
+  const b = rawBool(v);
+  if(b === false) return null;
+  if(b === true)  return "✓";
   return v;
+}
+function isBooleanColumn(rows, col){
+  for(const r of rows){
+    const v = clean(r[col]);
+    if(v && rawBool(v) === null) return false;
+  }
+  return true; // عمود فاضي تمامًا يُعتبر متوافقًا (مرشّح صالح لمربع اختيار)
 }
 
 /*
  * تحويل كشف مجموعة إلى قائمة طلاب.
- * ملاحظة مهمة عن تنسيق الكشوف: عنوان كل امتحان (مثل "9-12-26" أو "درجة الامتحان")
+ *
+ * ملاحظة عن تنسيق الكشوف: عنوان كل امتحان (مثل "9-12-26" أو "درجة الامتحان")
  * غالبًا بيكون في خلية منفصلة عن الخلايا اللي فيها الدرجات الفعلية؛ الدرجة ممكن
- * تتكتب في أي عمود فاضي العنوان على يمين عنوانه. فبنجمع كل عمود فاضي العنوان
- * مع أقرب عنوان تقييم بعده في "مجموعة" واحدة، وناخد أول قيمة غير فاضية فيها.
+ * تتكتب في أي عمود فاضي العنوان على يمين عنوانه. فبنجمع كل عمود فاضي العنوان مع
+ * أقرب عنوان تقييم بعده في "مجموعة" واحدة، وناخد أول قيمة غير فاضية فيها.
+ *
+ * كل "جلسة" (حصة) جديدة = 3 أعمدة مربعات اختيار متتالية (تأخير، عدم عمل الواجب،
+ * أقل من نصف الدرجة في الامتحان) يتبعها عمود الدرجة/التاريخ لنفس الجلسة.
  */
 function readGroup(group, csv){
   const rows = parseCSV(csv);
@@ -308,23 +330,48 @@ function readGroup(group, csv){
   const studentRows = body.filter(r => clean(r[iName]));
 
   const reserved = new Set([iName, iCode, iNotes, iPhone].filter(i => i >= 0));
-  let boundary = Math.max(iCode, iNotes, iPhone, iName);
+  const startBoundary = Math.max(iCode, iNotes, iPhone, iName);
+  let boundary = startBoundary;
+  const claimed = new Set(reserved);
+  for(let k = 0; k <= startBoundary; k++) claimed.add(k); // رقم الصف والأعمدة المحجوزة: لا تدخل في أي تقييم احتياطي
 
-  const blocks = [];
-  for(let c = boundary + 1; c < width; c++){
+  const blocks = []; // { kind:'score', label, cols } أو { kind:'session', label, lateCol, noHwCol, underHalfCol, labelCol }
+
+  let c = boundary + 1;
+  while(c < width){
+    if(reserved.has(c)){ c++; continue; }
+
+    // (أ) جلسة جديدة؟ 3 أعمدة مربعات اختيار متتالية، يليها عمود رابع للدرجة/التاريخ
+    if(c + 2 < width && !reserved.has(c+1) && !reserved.has(c+2) &&
+       isBooleanColumn(body, c) && isBooleanColumn(body, c+1) && isBooleanColumn(body, c+2)){
+      const labelCol = (c + 3 < width && !reserved.has(c+3)) ? c + 3 : null;
+      const label = (labelCol !== null ? clean(header[labelCol]) : "") || "جلسة";
+      blocks.push({ kind:"session", label, lateCol:c, noHwCol:c+1, underHalfCol:c+2, labelCol });
+      [c, c+1, c+2, labelCol].forEach(i => { if(i !== null) claimed.add(i); });
+      boundary = labelCol !== null ? labelCol : c + 2;
+      c = boundary + 1;
+      continue;
+    }
+
+    // (ب) عمود له عنوان حقيقي: يضم نفسه وكل عمود فاضي العنوان قبله منذ آخر حد
     const label = clean(header[c]);
-    if(label && !reserved.has(c)){
+    if(label){
       const cols = [];
       for(let k = boundary + 1; k <= c; k++) if(!reserved.has(k)) cols.push(k);
-      blocks.push({ label, cols });
+      blocks.push({ kind:"score", label, cols });
+      cols.forEach(i => claimed.add(i));
       boundary = c;
     }
+    c++;
   }
+
+  // (ج) أي عمود لم يُشمل في شيء أعلاه لكن فيه بيانات فعلية: تقييم احتياطي عام
   let unnamed = 0;
-  for(let c = boundary + 1; c < width; c++){
-    if(reserved.has(c)) continue;
-    if(studentRows.some(r => cellValue(r[c]) !== null)){
-      blocks.push({ label: "تقييم " + (++unnamed), cols:[c] });
+  for(let k = 0; k < width; k++){
+    if(claimed.has(k)) continue;
+    if(studentRows.some(r => cellValue(r[k]) !== null)){
+      blocks.push({ kind:"score", label: "تقييم " + (++unnamed), cols:[k] });
+      claimed.add(k);
     }
   }
 
@@ -335,14 +382,44 @@ function readGroup(group, csv){
 
   const columns = [];
   for(const blk of blocks){
-    const vals = studentRows.map(r => blockValue(r, blk.cols)).filter(v => v !== null);
-    if(!vals.length) continue;
-    const nums = vals.map(numOf).filter(n => n !== null);
-    columns.push({
-      cols: blk.cols, label: blk.label,
-      max: nums.length ? Math.max(...nums) : null,
-      avg: nums.length > 1 ? nums.reduce((a,b) => a+b, 0) / nums.length : null,
-    });
+    if(blk.kind === "score"){
+      const vals = studentRows.map(r => blockValue(r, blk.cols)).filter(v => v !== null);
+      if(!vals.length) continue;
+      const nums = vals.map(numOf).filter(n => n !== null);
+      columns.push({
+        kind:"score", label: blk.label, cols: blk.cols,
+        max: nums.length ? Math.max(...nums) : null,
+        avg: nums.length > 1 ? nums.reduce((a,b) => a+b, 0) / nums.length : null,
+      });
+    }else{
+      const perStudent = studentRows.map(r => ({
+        score: blk.labelCol !== null ? cellValue(r[blk.labelCol]) : null,
+        late: rawBool(r[blk.lateCol]) === true,
+        noHomework: rawBool(r[blk.noHwCol]) === true,
+        underHalf: rawBool(r[blk.underHalfCol]) === true,
+      }));
+      const active = perStudent.filter(v => v.score !== null || v.late || v.noHomework || v.underHalf);
+      if(!active.length) continue;
+      const nums = active.map(v => numOf(v.score)).filter(n => n !== null);
+      columns.push({
+        kind:"session", label: blk.label,
+        lateCol: blk.lateCol, noHwCol: blk.noHwCol, underHalfCol: blk.underHalfCol, labelCol: blk.labelCol,
+        max: nums.length ? Math.max(...nums) : null,
+        avg: nums.length > 1 ? nums.reduce((a,b) => a+b, 0) / nums.length : null,
+      });
+    }
+  }
+
+  // لو أكتر من جلسة لسه محتفظة بنفس العنوان الافتراضي (لم يُكتب لها تاريخ فعلي)،
+  // نميّز بينها بترقيم بسيط حتى لا تظهر متطابقة في بطاقة الطالب.
+  const labelCounts = {};
+  for(const col of columns) labelCounts[col.label] = (labelCounts[col.label] || 0) + 1;
+  const seen = {};
+  for(const col of columns){
+    if(labelCounts[col.label] > 1){
+      seen[col.label] = (seen[col.label] || 0) + 1;
+      col.label = col.label + " " + seen[col.label];
+    }
   }
 
   const students = studentRows.map(r => ({
@@ -351,8 +428,19 @@ function readGroup(group, csv){
     group: title,
     phone: iPhone >= 0 ? clean(r[iPhone]) : "",
     notes: iNotes >= 0 ? clean(r[iNotes]) : "",
-    values: columns.map(col => ({ col, value: blockValue(r, col.cols) }))
-                   .filter(v => v.value !== null)
+    values: columns.map(col => {
+      if(col.kind === "score"){
+        const value = blockValue(r, col.cols);
+        return value === null ? null : { col, value };
+      }
+      const v = {
+        score: col.labelCol !== null ? cellValue(r[col.labelCol]) : null,
+        late: rawBool(r[col.lateCol]) === true,
+        noHomework: rawBool(r[col.noHwCol]) === true,
+        underHalf: rawBool(r[col.underHalfCol]) === true,
+      };
+      return (v.score !== null || v.late || v.noHomework || v.underHalf) ? { col, value: v } : null;
+    }).filter(v => v !== null)
   }));
 
   return { title, students, columns };
@@ -449,11 +537,34 @@ function render(){
   });
 }
 
+const FLAG_LABELS = { late:"تأخير", noHomework:"عدم عمل الواجب", underHalf:"أقل من نصف الدرجة في الامتحان" };
+
 function cardHTML(s){
   let rows = "";
   for(const v of s.values){
-    const n = numOf(v.value);
     const col = v.col;
+
+    if(col.kind === "session"){
+      const val = v.value;
+      const n = numOf(val.score);
+      const hasScore = val.score !== null;
+      const bar = (n !== null && col.max) ? '<div class="bar"><i style="width:' +
+        Math.max(3, Math.min(100, (n / col.max) * 100)).toFixed(1) + '%"></i></div>' : "";
+      const ctx = (n !== null && col.avg !== null)
+        ? '<div class="ctx">متوسط المجموعة ' + fmt(col.avg) + ' · أعلى درجة ' + fmt(col.max) + '</div>' : "";
+      const flags = ["late","noHomework","underHalf"].filter(k => val[k]);
+      const flagsHTML = flags.length
+        ? '<div class="flags">' + flags.map(k => '<span class="flag">' + FLAG_LABELS[k] + '</span>').join("") + '</div>'
+        : "";
+      rows +=
+        '<div class="grade"><div class="grade-head">' +
+          '<span class="grade-label">' + esc(col.label) + '</span>' +
+          (hasScore ? '<span class="grade-val' + (n === null ? " text" : "") + '">' + esc(n === null ? val.score : fmt(n)) + '</span>' : "") +
+        '</div>' + bar + ctx + flagsHTML + '</div>';
+      continue;
+    }
+
+    const n = numOf(v.value);
     const bar = (n !== null && col.max) ? '<div class="bar"><i style="width:' +
       Math.max(3, Math.min(100, (n / col.max) * 100)).toFixed(1) + '%"></i></div>' : "";
     const ctx = (n !== null && col.avg !== null)
