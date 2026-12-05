@@ -320,8 +320,9 @@ function readGroup(group, csv){
   if(h < 0) return { title:group.name, students:[], columns:[] };
 
   const header = rows[h];
+  const titleRow = h > 0 ? rows[h - 1] : []; // صف العنوان فوق صف أسماء الأعمدة؛ فيه تاريخ كل جلسة
   const body = rows.slice(h + 1);
-  const width = Math.max(header.length, ...body.map(r => r.length), 1);
+  const width = Math.max(header.length, titleRow.length, ...body.map(r => r.length), 1);
   const at = (...labels) => header.findIndex(c => labels.some(l => norm(c) === norm(l)));
   const iName  = at("الإسم", "الاسم");
   const iCode  = at("كود الطالب");
@@ -350,12 +351,14 @@ function readGroup(group, csv){
        isBooleanColumn(body, c) && isBooleanColumn(body, c+1) && isBooleanColumn(body, c+2)){
       sessionOrdinal++;
       const labelCol = (c + 3 < width && !reserved.has(c+3)) ? c + 3 : null;
-      // التاريخ بيتكتب في خلية واحدة مدموجة فوق الأربع أعمدة (مثلاً G1:J1)، وجوجل
-      // بيصدّرها في CSV كنص في عمود واحد منهم بس — مش بالضرورة العمود الرابع، فنفتش
-      // في الأربعة كلهم ونستخدم أول نص حقيقي نلاقيه.
+      // التاريخ بيتكتب في خلية مدموجة فوق الأربع أعمدة، في صف العنوان (titleRow)
+      // وتحديدًا فوق أول عمود من الأربعة (عمود "تأخير")؛ ده ما بيظهرش أصلًا من
+      // بعض واجهات جوجل شيت (زي gviz)، فلازم نقرأه من التصدير الخام. نفتش فيه
+      // الأول، وبعدين في صف أسماء الأعمدة نفسه احتياطًا.
+      const dateFromTitle = titleRow.length ? clean(titleRow[c]) : "";
       const headerCols = [c, c+1, c+2, labelCol].filter(i => i !== null);
-      const headerLabel = headerCols.map(i => clean(header[i])).find(v => v) || "";
-      const label = headerLabel || "جلسة";
+      const dateFromHeader = headerCols.map(i => clean(header[i])).find(v => v) || "";
+      const label = dateFromTitle || dateFromHeader || "جلسة";
       blocks.push({ kind:"session", label, lateCol:c, noHwCol:c+1, underHalfCol:c+2, labelCol });
       [c, c+1, c+2, labelCol].forEach(i => { if(i !== null) claimed.add(i); });
       boundary = labelCol !== null ? labelCol : c + 2;
@@ -628,8 +631,11 @@ async function fetchLive(manual){
   try{
     const fresh = {};
     await Promise.all(GROUPS.map(async g => {
+      // ملاحظة: endpoint الـ gviz بيمرّ ببايبلاين تصنيف أنواع بيانات جوجل الداخلي
+      // وبيُسقط أو يغيّر خلايا عنوان معيّنة (زي صف تاريخ الجلسات المدموج) — استخدمنا
+      // بدلًا منه تصدير CSV المباشر، اللي بيطابق محتوى الكشف فعليًا خلية بخلية.
       const url = "https://docs.google.com/spreadsheets/d/" + SHEET_ID +
-                  "/gviz/tq?tqx=out:csv&gid=" + g.gid + "&_=" + Date.now();
+                  "/export?format=csv&gid=" + g.gid + "&_=" + Date.now();
       const res = await fetch(url, { cache:"no-store" });
       if(!res.ok) throw new Error("HTTP " + res.status);
       fresh[g.gid] = await res.text();
