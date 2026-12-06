@@ -380,7 +380,8 @@ function readGroup(group, csv){
       const headerCols = [c, c+1, c+2, labelCol].filter(i => i !== null);
       const dateFromHeader = headerCols.map(i => clean(header[i])).find(v => v) || "";
       const label = dateFromTitle || dateFromHeader || "جلسة";
-      blocks.push({ kind:"session", label, lateCol:c, noHwCol:c+1, underHalfCol:c+2, labelCol });
+      const hasDate = !!(dateFromTitle || dateFromHeader);
+      blocks.push({ kind:"session", label, hasDate, lateCol:c, noHwCol:c+1, underHalfCol:c+2, labelCol });
       [c, c+1, c+2, labelCol].forEach(i => { if(i !== null) claimed.add(i); });
       boundary = labelCol !== null ? labelCol : c + 2;
       c = boundary + 1;
@@ -438,7 +439,7 @@ function readGroup(group, csv){
       if(!active.length) continue;
       const nums = active.map(v => numOf(v.score)).filter(n => n !== null);
       columns.push({
-        kind:"session", label: blk.label,
+        kind:"session", label: blk.label, hasDate: blk.hasDate,
         lateCol: blk.lateCol, noHwCol: blk.noHwCol, underHalfCol: blk.underHalfCol, labelCol: blk.labelCol,
         max: nums.length ? Math.max(...nums) : null,
         avg: nums.length > 1 ? nums.reduce((a,b) => a+b, 0) / nums.length : null,
@@ -609,9 +610,10 @@ function cardHTML(s){
         n === null
           ? '<span class="grade-val text">' + esc(val.score) + '</span>'
           : '<span class="grade-val">' + fmt(n) + '<span class="grade-max">‏/' + SESSION_MAX + '</span></span>';
+      const sessionLabel = col.hasDate ? "تاريخ الحصة " + col.label : col.label;
       rows +=
         '<div class="grade"><div class="grade-head">' +
-          '<span class="grade-label">' + esc(col.label) + '</span>' +
+          '<span class="grade-label">' + esc(sessionLabel) + '</span>' +
           valHTML +
         '</div>' + bar + ctx + flagsHTML + '</div>';
       continue;
