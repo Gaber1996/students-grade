@@ -564,6 +564,7 @@ function render(){
 
 const FLAG_LABELS = { late:"تأخير", noHomework:"عدم عمل الواجب" };
 const SESSION_MAX = 20; // درجة امتحان كل جلسة ثابتة من 20 دايمًا، مش محسوبة من البيانات
+const UNDER_HALF_LABEL = "أقل من نصف الدرجة في الامتحان";
 
 function cardHTML(s){
   let rows = "";
@@ -580,6 +581,9 @@ function cardHTML(s){
         ? '<div class="ctx">متوسط المجموعة ' + fmt(col.avg) + ' من ' + SESSION_MAX + '</div>' : "";
       const flags = ["late","noHomework"].filter(k => val[k]);
       const flagChips = flags.map(k => '<span class="flag">' + FLAG_LABELS[k] + '</span>');
+      if(n !== null && n < SESSION_MAX / 2){
+        flagChips.push('<span class="flag">' + UNDER_HALF_LABEL + '</span>');
+      }
       if(val.attended !== null){
         flagChips.push('<span class="flag' + (val.attended ? " good" : "") + '">' +
           (val.attended ? "حضر" : "لم يحضر") + '</span>');
