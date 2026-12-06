@@ -14,6 +14,7 @@
     --accent-ink:#ffffff;
     --accent-soft:#e3f0ed;
     --good:#2c7a4e;
+    --good-soft:#dff1e6;
     --warn:#a1601f;
     --warn-soft:#f7ead3;
     --bad:#b23b3b;
@@ -33,6 +34,7 @@
       --accent-ink:#06211d;
       --accent-soft:#16302c;
       --good:#5bbd84;
+      --good-soft:#163024;
       --warn:#d99a55;
       --warn-soft:#2e2415;
       --bad:#e1796f;
@@ -50,7 +52,9 @@
     --accent-ink:#06211d;
     --accent-soft:#16302c;
     --good:#5bbd84;
+    --good-soft:#163024;
     --warn:#d99a55;
+    --warn-soft:#2e2415;
     --bad:#e1796f;
     --shadow:0 1px 2px rgba(0,0,0,.4), 0 14px 32px -20px rgba(0,0,0,.8);
   }
@@ -181,6 +185,7 @@
   .flags{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
   .flag{font-size:11.5px;font-weight:500;padding:4px 10px;border-radius:999px;
     background:var(--warn-soft);color:var(--warn);white-space:nowrap}
+  .flag.good{background:var(--good-soft);color:var(--good)}
   .note{margin:0;padding:0 20px 20px;font-size:13.5px;color:var(--muted);overflow-wrap:break-word}
   .none{padding:4px 20px 20px;color:var(--muted);font-size:14px}
 
@@ -411,9 +416,9 @@ function readGroup(group, csv){
         score: blk.labelCol !== null ? cellValue(r[blk.labelCol]) : null,
         late: rawBool(r[blk.lateCol]) === true,
         noHomework: rawBool(r[blk.noHwCol]) === true,
-        underHalf: rawBool(r[blk.underHalfCol]) === true,
+        attended: rawBool(r[blk.underHalfCol]),
       }));
-      const active = perStudent.filter(v => v.score !== null || v.late || v.noHomework || v.underHalf);
+      const active = perStudent.filter(v => v.score !== null || v.late || v.noHomework || v.attended !== null);
       if(!active.length) continue;
       const nums = active.map(v => numOf(v.score)).filter(n => n !== null);
       columns.push({
@@ -452,9 +457,9 @@ function readGroup(group, csv){
         score: col.labelCol !== null ? cellValue(r[col.labelCol]) : null,
         late: rawBool(r[col.lateCol]) === true,
         noHomework: rawBool(r[col.noHwCol]) === true,
-        underHalf: rawBool(r[col.underHalfCol]) === true,
+        attended: rawBool(r[col.underHalfCol]),
       };
-      return (v.score !== null || v.late || v.noHomework || v.underHalf) ? { col, value: v } : null;
+      return (v.score !== null || v.late || v.noHomework || v.attended !== null) ? { col, value: v } : null;
     }).filter(v => v !== null)
   }));
 
@@ -557,7 +562,7 @@ function render(){
   });
 }
 
-const FLAG_LABELS = { late:"تأخير", noHomework:"عدم عمل الواجب", underHalf:"أقل من نصف الدرجة في الامتحان" };
+const FLAG_LABELS = { late:"تأخير", noHomework:"عدم عمل الواجب" };
 const SESSION_MAX = 20; // درجة امتحان كل جلسة ثابتة من 20 دايمًا، مش محسوبة من البيانات
 
 function cardHTML(s){
@@ -573,10 +578,13 @@ function cardHTML(s){
         Math.max(3, Math.min(100, (n / SESSION_MAX) * 100)).toFixed(1) + '%"></i></div>' : "";
       const ctx = (n !== null && col.avg !== null)
         ? '<div class="ctx">متوسط المجموعة ' + fmt(col.avg) + ' من ' + SESSION_MAX + '</div>' : "";
-      const flags = ["late","noHomework","underHalf"].filter(k => val[k]);
-      const flagsHTML = flags.length
-        ? '<div class="flags">' + flags.map(k => '<span class="flag">' + FLAG_LABELS[k] + '</span>').join("") + '</div>'
-        : "";
+      const flags = ["late","noHomework"].filter(k => val[k]);
+      const flagChips = flags.map(k => '<span class="flag">' + FLAG_LABELS[k] + '</span>');
+      if(val.attended !== null){
+        flagChips.push('<span class="flag' + (val.attended ? " good" : "") + '">' +
+          (val.attended ? "حضر" : "لم يحضر") + '</span>');
+      }
+      const flagsHTML = flagChips.length ? '<div class="flags">' + flagChips.join("") + '</div>' : "";
       const valHTML = !hasScore ? "" :
         n === null
           ? '<span class="grade-val text">' + esc(val.score) + '</span>'
