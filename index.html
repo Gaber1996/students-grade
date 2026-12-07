@@ -208,6 +208,38 @@
   .back{margin:16px 2px 0;background:none;border:0;padding:6px 0;cursor:pointer;
     font-family:var(--body);font-size:13.5px;color:var(--accent);font-weight:500}
   .back:hover{text-decoration:underline}
+
+  /* ---------- وضع التعديل ---------- */
+  .edit-toggle{
+    flex:0 0 auto;width:34px;height:34px;border-radius:9px;border:1px solid var(--line);
+    background:var(--surface);color:var(--muted);display:grid;place-items:center;cursor:pointer;padding:0;
+  }
+  .edit-toggle:hover{color:var(--accent);border-color:var(--accent)}
+  .edit-toggle.on{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+  .edit-toggle svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2}
+  .edit-banner{
+    margin-bottom:14px;padding:9px 14px;border-radius:10px;background:var(--accent-soft);
+    color:var(--accent);font-size:12.5px;font-weight:500;display:flex;align-items:center;gap:8px;
+  }
+  .grade-val-edit{
+    margin-inline-start:auto;width:84px;max-width:40%;padding:7px 9px;text-align:center;
+    font-family:var(--display);font-weight:600;font-size:16px;color:var(--ink);
+    background:var(--surface-2);border:1px solid var(--line);border-radius:9px;
+  }
+  .grade-val-edit:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+  .edit-field.saved{animation:saved-flash .9s ease-out}
+  .edit-field.failed{outline:2px solid var(--bad);outline-offset:1px}
+  @keyframes saved-flash{0%{background:var(--good-soft)}100%{background:var(--surface-2)}}
+  .toggle-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .tchip{font-size:11.5px;font-weight:500;padding:4px 10px;border-radius:999px;cursor:pointer;
+    background:var(--surface-2);color:var(--muted);border:1px solid var(--line);white-space:nowrap}
+  .tchip.on{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+  .tchip.attend.on{background:var(--good-soft);color:var(--good)}
+  .note-edit{
+    width:100%;margin-top:4px;padding:10px 12px;font-family:var(--body);font-size:13.5px;
+    color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:10px;resize:vertical;
+  }
+  .note-edit:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
   footer{margin-top:30px;color:var(--muted);font-size:12px;line-height:1.7}
   [hidden]{display:none!important}
   @media (prefers-reduced-motion:no-preference){
@@ -231,6 +263,9 @@
     </div>
     <button class="refresh" id="refreshBtn" type="button" title="تحديث الآن" aria-label="تحديث الآن">
       <svg viewBox="0 0 24 24"><path d="M20 11A8 8 0 1 0 6.3 6.3M20 4v7h-7"></path></svg>
+    </button>
+    <button class="edit-toggle" id="editToggleBtn" type="button" title="وضع التعديل" aria-label="وضع التعديل" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
     </button>
   </header>
 
@@ -264,6 +299,11 @@ const GROUPS = [
 const SHOW_PHONE = false;   // اجعلها true لعرض رقم ولي الأمر
 const SHOW_NOTES = true;    // اجعلها false لإخفاء خانة الملاحظات
 const REFRESH_ON_FOCUS_AFTER_MS = 20000; // أعد الجلب تلقائيًا لو رجع المستخدم للصفحة بعد غياب أطول من ده
+
+// رابط Google Apps Script (Web App) اللي بيسمح بالتعديل المباشر على الشيت.
+// اتركه فاضي لتعطيل التعديل تمامًا (الموقع هيفضل للقراءة بس). شوف apps-script.gs
+// وتعليمات النشر قبل ما تحطه هنا.
+const APPS_SCRIPT_URL = "";
 
 /* ===== أدوات تحليل الكشف ===== */
 function parseCSV(text){
@@ -353,7 +393,11 @@ function readGroup(group, csv){
   if(iPhone < 0) iPhone = 2;
 
   const title = group.name;
-  const studentRows = body.filter(r => clean(r[iName]));
+  // sheetRow: رقم الصف الحقيقي في الشيت (1 أساسه)، لازم للتعديل المباشر على الخلية
+  const studentEntries = body
+    .map((r, i) => ({ r, sheetRow: h + i + 2 }))
+    .filter(e => clean(e.r[iName]));
+  const studentRows = studentEntries.map(e => e.r);
 
   const reserved = new Set([iName, iCode, iNotes, iPhone].filter(i => i >= 0));
   const startBoundary = Math.max(iCode, iNotes, iPhone, iName);
@@ -460,16 +504,21 @@ function readGroup(group, csv){
     }
   }
 
-  const students = studentRows.map(r => ({
+  const students = studentEntries.map(({ r, sheetRow }) => ({
     name: clean(r[iName]),
     code: clean(r[iCode]),
     group: title,
+    gid: group.gid,
+    row: sheetRow,
+    notesCol: iNotes >= 0 ? iNotes + 1 : null,
     phone: iPhone >= 0 ? clean(r[iPhone]) : "",
     notes: iNotes >= 0 ? clean(r[iNotes]) : "",
     values: columns.map(col => {
       if(col.kind === "score"){
-        const value = blockValue(r, col.cols);
-        return value === null ? null : { col, value };
+        const pickedIdx = col.cols.find(ci => cellValue(r[ci]) !== null);
+        const value = pickedIdx === undefined ? null : cellValue(r[pickedIdx]);
+        if(value === null) return null;
+        return { col, value, editCol: pickedIdx + 1 };
       }
       const v = {
         score: col.labelCol !== null ? cellValue(r[col.labelCol]) : null,
@@ -477,7 +526,16 @@ function readGroup(group, csv){
         noHomework: rawBool(r[col.noHwCol]) === true,
         attended: rawBool(r[col.underHalfCol]),
       };
-      return (v.score !== null || v.late || v.noHomework || v.attended !== null) ? { col, value: v } : null;
+      if(v.score === null && !v.late && !v.noHomework && v.attended === null) return null;
+      return {
+        col, value: v,
+        editCols: {
+          score: col.labelCol !== null ? col.labelCol + 1 : null,
+          late: col.lateCol + 1,
+          noHomework: col.noHwCol + 1,
+          attended: col.underHalfCol + 1,
+        },
+      };
     }).filter(v => v !== null)
   }));
 
@@ -490,6 +548,8 @@ let selected = null;
 let hasEverLoaded = false;
 let lastFetchAt = 0;
 let fetching = false;
+let editMode = false;
+let editPassword = "";
 
 function loadFromCSVs(source){
   const all = [];
@@ -555,6 +615,7 @@ function render(){
       render();
       document.getElementById("q").focus();
     };
+    wireEdit(out);
     return;
   }
 
@@ -580,11 +641,96 @@ function render(){
   });
 }
 
+/* ===== التعديل المباشر على الشيت (عبر Google Apps Script) ===== */
+async function callAppsScript(payload){
+  const res = await fetch(APPS_SCRIPT_URL, { method:"POST", body: JSON.stringify(payload) });
+  if(!res.ok) throw new Error("HTTP " + res.status);
+  const data = await res.json();
+  if(!data.ok) throw new Error(data.error || "فشل الحفظ");
+  return data;
+}
+
+async function toggleEditMode(){
+  if(editMode){
+    editMode = false;
+    editPassword = "";
+    document.getElementById("editToggleBtn").classList.remove("on");
+    render();
+    return;
+  }
+  const pw = prompt("ادخل كلمة مرور التعديل:");
+  if(!pw) return;
+  const btn = document.getElementById("editToggleBtn");
+  btn.disabled = true;
+  try{
+    await callAppsScript({ action:"verify", password: pw });
+    editPassword = pw;
+    editMode = true;
+    btn.classList.add("on");
+    render();
+  }catch(err){
+    alert("كلمة المرور غير صحيحة، أو تعذّر الاتصال بخدمة التعديل.");
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function saveEdit({ gid, row, col, kind, value, field }){
+  field.classList.remove("saved", "failed");
+  try{
+    await callAppsScript({ action:"write", password: editPassword, gid, row, col, value, kind });
+    field.classList.add("saved");
+    setTimeout(() => field.classList.remove("saved"), 900);
+    return true;
+  }catch(err){
+    field.classList.add("failed");
+    alert("تعذّر حفظ التعديل: " + err.message);
+    return false;
+  }
+}
+
+function wireEdit(root){
+  root.querySelectorAll('input.edit-field[data-kind]').forEach(el => {
+    el.addEventListener("change", () => {
+      el.disabled = true;
+      saveEdit({ gid:el.dataset.gid, row:+el.dataset.row, col:+el.dataset.col, kind:el.dataset.kind, value:el.value, field:el })
+        .finally(() => { el.disabled = false; });
+    });
+  });
+  root.querySelectorAll('textarea.edit-field[data-kind]').forEach(el => {
+    el.addEventListener("blur", () => {
+      el.disabled = true;
+      saveEdit({ gid:el.dataset.gid, row:+el.dataset.row, col:+el.dataset.col, kind:"text", value:el.value, field:el })
+        .finally(() => { el.disabled = false; });
+    });
+  });
+  root.querySelectorAll('.tchip.edit-field[data-kind="boolean"]').forEach(el => {
+    const isAttend = el.classList.contains("attend");
+    el.addEventListener("click", async () => {
+      const prev = el.dataset.on === "1";
+      const next = !prev;
+      el.dataset.on = next ? "1" : "0";
+      el.classList.toggle("on", next);
+      if(isAttend) el.textContent = next ? "حضر" : "لم يحضر";
+      const ok = await saveEdit({ gid:el.dataset.gid, row:+el.dataset.row, col:+el.dataset.col, kind:"boolean", value:next, field:el });
+      if(!ok){
+        el.dataset.on = prev ? "1" : "0";
+        el.classList.toggle("on", prev);
+        if(isAttend) el.textContent = prev ? "حضر" : "لم يحضر";
+      }
+    });
+  });
+}
+
 const FLAG_LABELS = { late:"تأخير", noHomework:"عدم عمل الواجب" };
 const SESSION_MAX = 20; // درجة امتحان كل جلسة ثابتة من 20 دايمًا، مش محسوبة من البيانات
 const UNDER_HALF_LABEL = "أقل من نصف الدرجة في الامتحان";
 
 function cardHTML(s){
+  const editable = editMode && !!APPS_SCRIPT_URL;
+  const field = (row, col, kind) =>
+    ' data-gid="' + esc(s.gid) + '" data-row="' + row + '" data-col="' + col + '" data-kind="' + kind + '"';
+
   let rows = "";
   for(const v of s.values){
     const col = v.col;
@@ -597,20 +743,38 @@ function cardHTML(s){
         Math.max(3, Math.min(100, (n / SESSION_MAX) * 100)).toFixed(1) + '%"></i></div>' : "";
       const ctx = (n !== null && col.avg !== null)
         ? '<div class="ctx">متوسط المجموعة ' + fmt(col.avg) + ' من ' + SESSION_MAX + '</div>' : "";
-      const flags = ["late","noHomework"].filter(k => val[k]);
-      const flagChips = flags.map(k => '<span class="flag">' + FLAG_LABELS[k] + '</span>');
-      if(n !== null && n < SESSION_MAX / 2){
-        flagChips.push('<span class="flag">' + UNDER_HALF_LABEL + '</span>');
+      const underHalfBadge = (n !== null && n < SESSION_MAX / 2)
+        ? '<span class="flag">' + UNDER_HALF_LABEL + '</span>' : "";
+
+      let flagsHTML;
+      if(editable){
+        const chip = (key, isOn, extraCls, label) =>
+          '<span class="tchip edit-field' + extraCls + (isOn ? " on" : "") + '"' +
+            field(s.row, v.editCols[key], "boolean") + ' data-on="' + (isOn ? "1" : "0") + '">' + label + '</span>';
+        flagsHTML = '<div class="toggle-chips">' +
+          chip("late", val.late, "", FLAG_LABELS.late) +
+          chip("noHomework", val.noHomework, "", FLAG_LABELS.noHomework) +
+          chip("attended", val.attended === true, " attend", val.attended ? "حضر" : "لم يحضر") +
+          underHalfBadge +
+        '</div>';
+      }else{
+        const flags = ["late","noHomework"].filter(k => val[k]);
+        const flagChips = flags.map(k => '<span class="flag">' + FLAG_LABELS[k] + '</span>');
+        if(underHalfBadge) flagChips.push(underHalfBadge);
+        if(val.attended !== null){
+          flagChips.push('<span class="flag' + (val.attended ? " good" : "") + '">' +
+            (val.attended ? "حضر" : "لم يحضر") + '</span>');
+        }
+        flagsHTML = flagChips.length ? '<div class="flags">' + flagChips.join("") + '</div>' : "";
       }
-      if(val.attended !== null){
-        flagChips.push('<span class="flag' + (val.attended ? " good" : "") + '">' +
-          (val.attended ? "حضر" : "لم يحضر") + '</span>');
-      }
-      const flagsHTML = flagChips.length ? '<div class="flags">' + flagChips.join("") + '</div>' : "";
-      const valHTML = !hasScore ? "" :
-        n === null
-          ? '<span class="grade-val text">' + esc(val.score) + '</span>'
-          : '<span class="grade-val">' + fmt(n) + '<span class="grade-max">‏/' + SESSION_MAX + '</span></span>';
+
+      const valHTML = (editable && v.editCols.score !== null)
+        ? '<input type="text" inputmode="decimal" class="grade-val-edit edit-field"' +
+            field(s.row, v.editCols.score, "number") + ' value="' + esc(val.score == null ? "" : val.score) + '">'
+        : !hasScore ? "" :
+          n === null
+            ? '<span class="grade-val text">' + esc(val.score) + '</span>'
+            : '<span class="grade-val">' + fmt(n) + '<span class="grade-max">‏/' + SESSION_MAX + '</span></span>';
       const sessionLabel = col.hasDate ? "تاريخ الحصة " + col.label : col.label;
       rows +=
         '<div class="grade"><div class="grade-head">' +
@@ -625,14 +789,24 @@ function cardHTML(s){
       Math.max(3, Math.min(100, (n / col.max) * 100)).toFixed(1) + '%"></i></div>' : "";
     const ctx = (n !== null && col.avg !== null)
       ? '<div class="ctx">متوسط المجموعة ' + fmt(col.avg) + ' · أعلى درجة ' + fmt(col.max) + '</div>' : "";
+    const valHTML = editable
+      ? '<input type="text" inputmode="decimal" class="grade-val-edit edit-field"' +
+          field(s.row, v.editCol, "number") + ' value="' + esc(v.value == null ? "" : v.value) + '">'
+      : '<span class="grade-val' + (n === null ? " text" : "") + '">' + esc(n === null ? v.value : fmt(n)) + '</span>';
     rows +=
       '<div class="grade"><div class="grade-head">' +
         '<span class="grade-label">' + esc(col.label) + '</span>' +
-        '<span class="grade-val' + (n === null ? " text" : "") + '">' + esc(n === null ? v.value : fmt(n)) + '</span>' +
+        valHTML +
       '</div>' + bar + ctx + '</div>';
   }
 
+  const notesHTML = (editable && s.notesCol)
+    ? '<div class="note"><textarea class="note-edit edit-field" rows="2" placeholder="ملاحظات…"' +
+        field(s.row, s.notesCol, "text") + '>' + esc(s.notes) + '</textarea></div>'
+    : (SHOW_NOTES && s.notes ? '<p class="note">ملاحظات: ' + esc(s.notes) + '</p>' : "");
+
   return '<div class="card">' +
+    (editable ? '<div class="edit-banner">✎ وضع التعديل مفعَّل — أي تغيير يُحفظ فورًا في الشيت الأصلي</div>' : "") +
     '<div class="card-top">' +
       '<h2>' + esc(s.name) + '</h2>' +
       '<div class="chips">' +
@@ -644,7 +818,7 @@ function cardHTML(s){
     (rows
       ? '<div class="sec">الدرجات والتقييمات</div><div class="grades">' + rows + '</div>'
       : '<div class="sec">الدرجات والتقييمات</div><div class="none">لا توجد درجات مسجَّلة لهذا الطالب حتى الآن.</div>') +
-    (SHOW_NOTES && s.notes ? '<p class="note">ملاحظات: ' + esc(s.notes) + '</p>' : "") +
+    notesHTML +
   '</div><button class="back" type="button">← البحث عن طالب آخر</button>';
 }
 
@@ -713,6 +887,12 @@ q.addEventListener("keydown", e => {
 });
 
 document.getElementById("refreshBtn").addEventListener("click", () => fetchLive(true));
+
+if(APPS_SCRIPT_URL){
+  const editBtn = document.getElementById("editToggleBtn");
+  editBtn.hidden = false;
+  editBtn.addEventListener("click", toggleEditMode);
+}
 
 // أعد الجلب تلقائيًا كل ما المستخدم يرجع للصفحة بعد غياب حقيقي، لضمان درجات حية دائمًا.
 document.addEventListener("visibilitychange", () => {
